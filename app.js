@@ -118,6 +118,14 @@
       start,
     };
     if (repeat === 'once') item.doneOn = typeof i.doneOn === 'string' && DATE_RE.test(i.doneOn) ? i.doneOn : null;
+    // Days moved with "Move to tomorrow": { fromDay: toDay }
+    if (isObj(i.moved)) {
+      const moved = {};
+      Object.keys(i.moved).slice(-60).forEach((k) => {
+        if (DATE_RE.test(k) && typeof i.moved[k] === 'string' && DATE_RE.test(i.moved[k])) moved[k] = i.moved[k];
+      });
+      if (Object.keys(moved).length) item.moved = moved;
+    }
     return item;
   }
 
@@ -188,11 +196,16 @@
   }
 
   const startOf = (item) => item.start || item.created || today;
+  const movedInto = (item, key) => !!item.moved && Object.values(item.moved).includes(key);
 
   // Is the task scheduled on this day? (For "x a week" tasks, see weeklyOpen.)
   function isDue(item, key) {
     const start = startOf(item);
     if (key < start) return false; // future tasks stay hidden until their date
+    if (item.moved) {
+      if (item.moved[key]) return false; // moved off this day
+      if (movedInto(item, key)) return true; // moved onto this day
+    }
     switch (item.repeat) {
       case 'days':
         return (item.days || []).includes(weekdayOf(key));
@@ -304,6 +317,7 @@
     const rl = repeatLabel(item);
     if (rl && item.repeat !== 'weekly') meta.push(`<span class="pill">${rl}</span>`);
     if (item.repeat === 'once' && startOf(item) < today && !done) meta.push('<span class="pill">↪️ from before</span>');
+    if (item.repeat !== 'once' && movedInto(item, today)) meta.push('<span class="pill">⏭️ moved from yesterday</span>');
     const st = streak(item);
     if (st >= 2) meta.push(`<span class="pill">🔥 ${st}${isWeekly(item) ? ' wk' : ''}</span>`);
 
@@ -670,6 +684,8 @@
     $('emojiCustom').value = '';
     $('emojiPanel').hidden = true;
     $('editExtra').hidden = !item;
+    const onToday = item && (isWeekly(item) ? weeklyOpen(item, today) : isDue(item, today));
+    $('deferBtn').hidden = !(onToday && count(item) < item.target);
     syncEdit();
     openSheet($('editSheet'));
     if (!item) setTimeout(() => $('nameInput').focus(), 320);
@@ -853,6 +869,38 @@
     removeItem(id);
   });
 
+  // Move today's occurrence of a task to tomorrow, without changing its schedule.
+  // One-offs simply get tomorrow's date. Repeating tasks record { today: tomorrow },
+  // so the task is off today's list, on tomorrow's, and today doesn't count as a miss.
+  function deferItem(id) {
+    const item = find(id);
+    if (!item) return;
+    const tk = addDays(today, 1);
+    const prev = { start: item.start, moved: item.moved ? { ...item.moved } : undefined };
+    if (item.repeat === 'once') {
+      item.start = tk;
+    } else {
+      const moved = { ...(item.moved || {}), [today]: tk };
+      // Keep only recent moves
+      Object.keys(moved).forEach((k) => { if (moved[k] < addDays(today, -60)) delete moved[k]; });
+      item.moved = moved;
+    }
+    save();
+    render();
+    vibrate(15);
+    showToast(`${item.emoji} ${item.name} moved to tomorrow ⏭️`, () => {
+      item.start = prev.start;
+      if (prev.moved) item.moved = prev.moved; else delete item.moved;
+      save();
+      render();
+    });
+  }
+  $('deferBtn').addEventListener('click', () => {
+    const id = editingId;
+    closeSheet();
+    deferItem(id);
+  });
+
   $('addBtn').addEventListener('click', () => openEdit(null));
 
   // ---------- Settings: theme and backup ----------
@@ -921,8 +969,9 @@
     const tk = addDays(today, 1);
     const byTime = (a, b) => (a.time || '99:99').localeCompare(b.time || '99:99');
     const due = state.items.filter((i) => !isWeekly(i) && isDue(i, tk) && !(i.repeat === 'once' && i.doneOn));
-    const special = due.filter((i) => i.repeat !== 'daily').sort(byTime);
-    const everyday = due.filter((i) => i.repeat === 'daily').sort(byTime);
+    const moved = (i) => i.repeat !== 'once' && movedInto(i, tk);
+    const special = due.filter((i) => i.repeat !== 'daily' || moved(i)).sort(byTime);
+    const everyday = due.filter((i) => i.repeat === 'daily' && !moved(i)).sort(byTime);
     const newWeek = weekdayOf(tk) === 1;
     const flex = state.items.filter((i) => isWeekly(i) && isDue(i, tk) && (newWeek ? 0 : weekDoneThrough(i, today)) < i.perWeek);
 
@@ -947,6 +996,7 @@
     if (special.length) {
       html += `<div class="section-title">✨ Not every day</div>` + special.map((i) => {
         const carried = i.repeat === 'once' && startOf(i) <= today;
+        if (moved(i)) return row(i, '⏭️ moved from today');
         return row(i, carried ? '↪️ if not done today' : repeatLabel(i));
       }).join('');
     } else if (everyday.length || flex.length) {
