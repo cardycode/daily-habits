@@ -128,6 +128,11 @@
       });
       if (Object.keys(moved).length) item.moved = moved;
     }
+    // Days skipped with "Skip today": off the list, not done, not counted as missed
+    if (Array.isArray(i.skipped)) {
+      const skipped = [...new Set(i.skipped.filter((k) => typeof k === 'string' && DATE_RE.test(k)))].sort().slice(-60);
+      if (skipped.length) item.skipped = skipped;
+    }
     return item;
   }
 
@@ -205,6 +210,7 @@
   function isDue(item, key) {
     const start = startOf(item);
     if (key < start) return false; // future tasks stay hidden until their date
+    if (item.skipped && item.skipped.includes(key)) return false; // skipped that day
     if (item.moved) {
       if (item.moved[key]) return false; // moved off this day
       if (movedInto(item, key)) return true; // moved onto this day
@@ -381,6 +387,11 @@
           <span class="chev">▸</span> Done (${done.length}) ${due.length && !active.length ? '🏆' : '🎉'}</button>`;
         if (doneOpen) html += done.map(cardHTML).join('');
       }
+    }
+    const skipped = state.items.filter((i) => i.skipped && i.skipped.includes(today));
+    if (skipped.length) {
+      html += `<div class="skipped"><div class="skipped-title">Skipped today <span class="skipped-note">· tap to bring back</span></div>
+        <div class="skipped-chips">${skipped.map((i) => `<button type="button" class="skipped-chip" data-unskip="${esc(i.id)}">${esc(i.emoji)} ${esc(i.name)}</button>`).join('')}</div></div>`;
     }
     listEl.innerHTML = html;
     renderHeader(due);
@@ -694,7 +705,7 @@
     $('emojiPanel').hidden = true;
     $('editExtra').hidden = !item;
     const onToday = item && (isWeekly(item) ? weeklyOpen(item, today) : isDue(item, today));
-    $('deferBtn').hidden = !(onToday && count(item) < item.target);
+    $('quickRow').hidden = !(onToday && count(item) < item.target);
     syncEdit();
     openSheet($('editSheet'));
     if (!item) setTimeout(() => $('nameInput').focus(), 320);
@@ -946,6 +957,40 @@
     const id = editingId;
     closeSheet();
     deferItem(id);
+  });
+
+  // Skip a task for today only: it leaves today's list without being done or deleted,
+  // and the day doesn't count as a miss in history or streaks.
+  function setSkipped(item, on) {
+    const days = (item.skipped || []).filter((k) => k !== today && k >= addDays(today, -60));
+    if (on) days.push(today);
+    if (days.length) item.skipped = days.sort(); else delete item.skipped;
+  }
+  function skipItem(id) {
+    const item = find(id);
+    if (!item) return;
+    setSkipped(item, true);
+    save();
+    render();
+    vibrate(15);
+    showToast(`${item.emoji} ${item.name} skipped today ⏸️`, () => unskipItem(id, true));
+  }
+  function unskipItem(id, quiet) {
+    const item = find(id);
+    if (!item) return;
+    setSkipped(item, false);
+    save();
+    render();
+    if (!quiet) showToast(`${item.emoji} ${item.name} is back on today's list`);
+  }
+  $('skipBtn').addEventListener('click', () => {
+    const id = editingId;
+    closeSheet();
+    skipItem(id);
+  });
+  listEl.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-unskip]');
+    if (b) unskipItem(b.dataset.unskip);
   });
 
   $('addBtn').addEventListener('click', () => openEdit(null));
