@@ -502,12 +502,25 @@ input { font: inherit; color: var(--text); }
 .unit-seg { flex: 1; min-width: 150px; }
 .repeat-hint { margin: 10px 2px 0; font-size: 13px; font-weight: 500; color: var(--muted); line-height: 1.45; }
 .repeat-hint:empty { display: none; }
-#startInput {
+.stop-btn { flex-basis: 100%; min-width: 0; white-space: normal; }
+.stop-btn[hidden] { display: none; }
+#endField[hidden], #endedField[hidden] { display: none; }
+.ended-row {
+  display: flex; align-items: center; gap: 12px; width: 100%; margin-bottom: 8px; padding: 10px 12px;
+  border-radius: 16px; background: var(--bg); border: 1.5px solid var(--line); text-align: left;
+}
+.ended-row .card-emoji { width: 36px; height: 36px; font-size: 20px; }
+.ended-name { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.ended-date { font-size: 13px; color: var(--muted); font-weight: 500; white-space: nowrap; }
+[data-theme="neutral"] .ended-row { background: var(--fill); }
+.hrow-ended { font-weight: 500; color: var(--muted); font-size: 12px; }
+#startInput, #endInput {
   width: 100%; padding: 15px 16px; border-radius: 16px; font-size: 17px; font-weight: 500;
   border: 2px solid var(--line); background: var(--bg); color: var(--text); outline: none;
 }
-#startInput:focus { border-color: var(--accent); }
-[data-theme="neon"] #startInput { color-scheme: dark; }
+#endInput { flex: 1; width: auto; }
+#startInput:focus, #endInput:focus { border-color: var(--accent); }
+[data-theme="neon"] #startInput, [data-theme="neon"] #endInput { color-scheme: dark; }
 .section-note { text-transform: none; letter-spacing: 0; font-weight: 500; margin-left: 6px; }
 
 /* ---------- Tomorrow peek ---------- */

@@ -1,8 +1,8 @@
-// © 2026 Carol Morris. All rights reserved.
+﻿// Â© 2026 Carol Morris. All rights reserved.
 // Offline support. When the phone is online, the app always loads the newest files
 // from the website (skipping the browser's own cache). When offline, or if the network
 // takes longer than 3 seconds, it falls back to the last saved copy.
-const CACHE = 'daily-habits-v9';
+const CACHE = 'daily-habits-v10';
 const SHELL = [
   './',
   'index.html',

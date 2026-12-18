@@ -118,6 +118,8 @@
       start,
     };
     if (repeat === 'once') item.doneOn = typeof i.doneOn === 'string' && DATE_RE.test(i.doneOn) ? i.doneOn : null;
+    // Last day a repeating task shows; after it, the task is finished but its history is kept
+    if (repeat !== 'once' && typeof i.end === 'string' && DATE_RE.test(i.end) && i.end >= start) item.end = i.end;
     // Days moved with "Move to tomorrow": { fromDay: toDay }
     if (isObj(i.moved)) {
       const moved = {};
@@ -197,6 +199,7 @@
 
   const startOf = (item) => item.start || item.created || today;
   const movedInto = (item, key) => !!item.moved && Object.values(item.moved).includes(key);
+  const isEnded = (item) => !!item.end && item.end < today;
 
   // Is the task scheduled on this day? (For "x a week" tasks, see weeklyOpen.)
   function isDue(item, key) {
@@ -206,6 +209,7 @@
       if (item.moved[key]) return false; // moved off this day
       if (movedInto(item, key)) return true; // moved onto this day
     }
+    if (item.end && key > item.end) return false; // finished: kept for history, off the list
     switch (item.repeat) {
       case 'days':
         return (item.days || []).includes(weekdayOf(key));
@@ -318,6 +322,9 @@
     if (rl && item.repeat !== 'weekly') meta.push(`<span class="pill">${rl}</span>`);
     if (item.repeat === 'once' && startOf(item) < today && !done) meta.push('<span class="pill">↪️ from before</span>');
     if (item.repeat !== 'once' && movedInto(item, today)) meta.push('<span class="pill">⏭️ moved from yesterday</span>');
+    if (item.end && item.end >= today && diffDays(today, item.end) <= 7) {
+      meta.push(`<span class="pill">🏁 ${item.end === today ? 'last day' : 'until ' + shortDate(item.end)}</span>`);
+    }
     const st = streak(item);
     if (st >= 2) meta.push(`<span class="pill">🔥 ${st}${isWeekly(item) ? ' wk' : ''}</span>`);
 
@@ -681,6 +688,8 @@
     $('nameInput').value = draft.name;
     $('timeInput').value = draft.time || '';
     $('startInput').value = draft.start;
+    $('endInput').value = item && item.end ? item.end : '';
+    $('stopBtn').hidden = !(item && item.repeat !== 'once' && !(item.end && item.end <= today));
     $('emojiCustom').value = '';
     $('emojiPanel').hidden = true;
     $('editExtra').hidden = !item;
@@ -717,6 +726,7 @@
     $('timesField').hidden = r === 'once' || r === 'weekly';
     $('timesVal').textContent = draft.target;
     $('startLabel').textContent = r === 'once' ? 'Date' : r === 'interval' ? 'Starts (first time)' : 'Starts';
+    $('endField').hidden = r === 'once';
     $('repeatHint').textContent = scheduleHint();
   }
 
@@ -729,11 +739,17 @@
     if (draft.repeat === 'weekly') {
       return `Any ${draft.perWeek} day${draft.perWeek === 1 ? '' : 's'} each week, Monday to Sunday. Hides until Monday once done ${draft.perWeek}×.`;
     }
-    const probe = { ...draft, start, days: draft.days };
+    const endVal = $('endInput').value;
+    const end = DATE_RE.test(endVal) ? endVal : '';
+    if (end && end < start) return 'The end date is before the start date.';
+    const endNote = end ? ` Last day: ${nice(end)}.` : '';
+    if (end && end < today) return `Finished on ${longDate(end)}. Clear the end date to restart it.`;
+    const probe = { ...draft, start, days: draft.days, end: end || undefined, moved: undefined };
     const next = [];
     for (let k = from, i = 0; i < 400 && next.length < 3; i++, k = addDays(k, 1)) if (isDue(probe, k)) next.push(nice(k));
     if (!next.length) return draft.repeat === 'daily' ? '' : 'Pick at least one day.';
-    return `Next: ${next.join(', ')}…`;
+    if (draft.repeat === 'daily') return end ? `Every day until ${nice(end)}.` : '';
+    return `Next: ${next.join(', ')}…${endNote}`;
   }
 
   function buildEmojiGrid() {
@@ -789,6 +805,8 @@
   $('perMinus').addEventListener('click', () => { draft.perWeek = Math.max(1, draft.perWeek - 1); syncEdit(); });
   $('perPlus').addEventListener('click', () => { draft.perWeek = Math.min(7, draft.perWeek + 1); syncEdit(); });
   $('startInput').addEventListener('change', syncEdit);
+  $('endInput').addEventListener('change', syncEdit);
+  $('endClear').addEventListener('click', () => { $('endInput').value = ''; syncEdit(); });
   $('dayChips').addEventListener('click', (e) => {
     const b = e.target.closest('[data-d]');
     if (!b) return;
@@ -823,6 +841,12 @@
     if (draft.repeat === 'once' || draft.repeat === 'weekly') draft.target = 1;
     const startVal = $('startInput').value;
     const start = DATE_RE.test(startVal) ? startVal : today;
+    const endVal = $('endInput').value;
+    const end = draft.repeat !== 'once' && DATE_RE.test(endVal) ? endVal : '';
+    if (end && end < start) {
+      showToast('The end date is before the start date 📅');
+      return;
+    }
 
     const fields = {
       name, emoji: draft.emoji, color: draft.color, repeat: draft.repeat,
@@ -837,13 +861,18 @@
         Object.assign(item, fields);
         if (item.repeat === 'once' && !wasOnce) { item.created = today; item.doneOn = count(item) >= 1 ? today : null; }
         if (item.repeat !== 'once') delete item.doneOn;
+        if (end) item.end = end; else delete item.end;
         // Clamp today's count if the target was lowered
         if (count(item) > item.target) setCount(item, item.target);
       }
-      showToast(start > today ? `${fields.emoji} Saved. Starts ${longDate(start)} 📅` : `${fields.emoji} Saved`);
+      showToast(start > today ? `${fields.emoji} Saved. Starts ${longDate(start)} 📅`
+        : end ? `${fields.emoji} Saved. Last day ${longDate(end)} 🏁` : `${fields.emoji} Saved`);
     } else {
-      state.items.push({ id: uid(), created: today, doneOn: null, ...fields });
-      showToast(start > today ? `${fields.emoji} ${name} added for ${longDate(start)} 📅` : `${fields.emoji} ${name} added`);
+      const fresh = { id: uid(), created: today, doneOn: null, ...fields };
+      if (end) fresh.end = end;
+      state.items.push(fresh);
+      showToast(start > today ? `${fields.emoji} ${name} added for ${longDate(start)} 📅`
+        : end ? `${fields.emoji} ${name} added until ${longDate(end)} 🏁` : `${fields.emoji} ${name} added`);
     }
     save();
     closeSheet();
@@ -867,6 +896,24 @@
     const id = editingId;
     closeSheet();
     removeItem(id);
+  });
+
+  // Finish a task after today: it stays on today's list, then stops showing.
+  // Nothing is deleted, so its history and streaks stay.
+  $('stopBtn').addEventListener('click', () => {
+    const item = find(editingId);
+    closeSheet();
+    if (!item) return;
+    const prevEnd = item.end;
+    item.end = today < item.start ? item.start : today;
+    save();
+    render();
+    vibrate(15);
+    showToast(`🏁 ${item.name} stops after today. History kept.`, () => {
+      if (prevEnd) item.end = prevEnd; else delete item.end;
+      save();
+      render();
+    });
   });
 
   // Move today's occurrence of a task to tomorrow, without changing its schedule.
@@ -927,7 +974,25 @@
     applyTheme();
     renderThemes();
   });
-  $('settingsBtn').addEventListener('click', () => { renderThemes(); openSheet($('settingsSheet')); });
+  // Tasks past their end date: kept for history, listed here so they can be restarted
+  function renderEnded() {
+    const ended = state.items.filter(isEnded);
+    $('endedField').hidden = !ended.length;
+    $('endedList').innerHTML = ended.map((i) => `
+      <button type="button" class="ended-row" data-id="${esc(i.id)}">
+        <span class="card-emoji">${esc(i.emoji)}</span>
+        <span class="ended-name">${esc(i.name)}</span>
+        <span class="ended-date">Ended ${esc(shortDate(i.end))}</span>
+      </button>`).join('');
+  }
+  $('endedList').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-id]');
+    if (!b) return;
+    const id = b.dataset.id;
+    closeOverlay();
+    setTimeout(() => openEdit(id), 350);
+  });
+  $('settingsBtn').addEventListener('click', () => { renderThemes(); renderEnded(); openSheet($('settingsSheet')); });
 
   $('exportBtn').addEventListener('click', () => {
     const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
@@ -1154,12 +1219,12 @@
         <button type="button" class="hrow c-${esc(h.color)}${histSel === h.id ? ' sel' : ''}" data-h="${esc(h.id)}">
           <span class="hrow-emoji">${esc(h.emoji)}</span>
           <span class="hrow-main">
-            <span class="hrow-name">${esc(h.name)}</span>
+            <span class="hrow-name">${esc(h.name)}${isEnded(h) ? ' <span class="hrow-ended">· ended</span>' : ''}</span>
             <span class="hrow-bar"><span style="width:${rate || 0}%"></span></span>
           </span>
           <span class="hrow-stats">
             <span class="hrow-rate">${rate === null ? '–' : rate + '%'}</span>
-            ${st >= 1 ? `<span class="hrow-streak">🔥 ${st}</span>` : ''}
+            ${st >= 1 && !isEnded(h) ? `<span class="hrow-streak">🔥 ${st}</span>` : ''}
           </span>
         </button>`;
     }).join('') : '<p class="hint">Add a daily habit to see its history here.</p>';

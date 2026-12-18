@@ -109,6 +109,14 @@
       <input id="startInput" type="date">
     </div>
 
+    <div class="field" id="endField">
+      <label class="label" for="endInput">Ends <span class="optional">optional, last day it shows</span></label>
+      <div class="time-row">
+        <input id="endInput" type="date">
+        <button type="button" class="link-btn" id="endClear">Clear</button>
+      </div>
+    </div>
+
     <div class="field" id="timesField">
       <div class="label">Times a day</div>
       <div class="stepper">
@@ -128,6 +136,7 @@
 
     <button type="button" class="primary-btn" id="saveBtn">Save</button>
     <div class="edit-extra" id="editExtra">
+      <button type="button" class="ghost-btn stop-btn" id="stopBtn">🏁 Stop after today</button>
       <button type="button" class="ghost-btn" id="moveUpBtn">⬆️ Move up</button>
       <button type="button" class="ghost-btn" id="moveDownBtn">⬇️ Move down</button>
       <button type="button" class="ghost-btn danger" id="deleteBtn">🗑️ Delete</button>
@@ -149,6 +158,12 @@
     <div class="field">
       <div class="label">Theme</div>
       <div class="theme-grid" id="themeGrid"></div>
+    </div>
+
+    <div class="field" id="endedField" hidden>
+      <div class="label">Finished tasks</div>
+      <p class="hint">Tasks past their end date. Their history is kept. Tap one to restart or change it.</p>
+      <div id="endedList"></div>
     </div>
 
     <div class="field">
